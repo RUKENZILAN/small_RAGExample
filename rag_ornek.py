@@ -1,56 +1,42 @@
 """Küçük bir RAG örneği: Chroma + çok dilli embedding + Claude.
 A small RAG example: Chroma + multilingual embeddings + Claude.
 
+Belgeler bir klasörden (.txt ve .pdf) okunur. / Documents are read from a folder (.txt and .pdf).
+
 Kullanım / Usage:
     export ANTHROPIC_API_KEY="..."
     python rag_ornek.py "Yıllık izin kaç gün?"
-    python rag_ornek.py "How many days of annual leave do I get?"
+    python rag_ornek.py "How many days of annual leave do I get?" --klasor belgelerim
 """
 
+import argparse
 import sys
+from pathlib import Path
 
 import chromadb
 from chromadb.utils import embedding_functions
+from pypdf import PdfReader
 from anthropic import Anthropic
 
 MODEL = "claude-sonnet-5-5"
 
-# Örnek belgeler (Türkçe + English). Gerçek uygulamada PDF, wiki, veritabanı vb. kaynaklardan gelir.
-# Sample documents (Turkish + English). In a real app they come from PDFs, wikis, databases, etc.
-BELGELER = [
-    {
-        "kaynak": "ik_politikasi.txt",
-        "metin": (
-            "Yıllık izin: Çalışanlar ilk yıl 14 gün, beş yıldan sonra 20 gün yıllık izin "
-            "kullanabilir. İzin talepleri en az iki hafta önce yöneticiye bildirilir. "
-            "Kullanılmayan izinlerin en fazla 5 günü ertesi yıla devredilebilir.\n"
-            "Annual leave: Employees get 14 days of annual leave in the first year and 20 days "
-            "after five years. Leave requests must be sent to the manager at least two weeks "
-            "in advance. Up to 5 unused days can be carried over to the next year."
-        ),
-    },
-    {
-        "kaynak": "uzaktan_calisma.txt",
-        "metin": (
-            "Uzaktan çalışma: Çalışanlar haftada en fazla 3 gün uzaktan çalışabilir. "
-            "Uzaktan çalışma günleri takım takviminde işaretlenir. Ofis günlerinde "
-            "salı ve perşembe toplantıları için katılım zorunludur.\n"
-            "Remote work: Employees may work remotely up to 3 days per week. Remote days are "
-            "marked on the team calendar. Attendance is mandatory for the Tuesday and "
-            "Thursday meetings on office days."
-        ),
-    },
-    {
-        "kaynak": "harcama_politikasi.txt",
-        "metin": (
-            "Harcamalar: 500 TL üzerindeki harcamalar için önceden yönetici onayı gerekir. "
-            "Fişler harcamadan sonraki 30 gün içinde masraf sistemine yüklenmelidir. "
-            "Seyahat harcamaları için ayrı form doldurulur.\n"
-            "Expenses: Expenses above 500 TL require prior manager approval. Receipts must be "
-            "uploaded to the expense system within 30 days. Travel expenses need a separate form."
-        ),
-    },
-]
+
+def belgeleri_oku(klasor: str) -> list[dict]:
+    """Klasördeki .txt ve .pdf dosyalarını (alt klasörler dahil) okur.
+    Reads .txt and .pdf files in the folder (including subfolders)."""
+    belgeler = []
+    for yol in sorted(Path(klasor).rglob("*")):
+        uzanti = yol.suffix.lower()
+        if uzanti == ".txt":
+            metin = yol.read_text(encoding="utf-8")
+        elif uzanti == ".pdf":
+            okuyucu = PdfReader(str(yol))
+            metin = "\n".join(sayfa.extract_text() or "" for sayfa in okuyucu.pages)
+        else:
+            continue  # Desteklenmeyen dosya türleri atlanır. / Unsupported file types are skipped.
+        if metin.strip():
+            belgeler.append({"kaynak": yol.name, "metin": metin})
+    return belgeler
 
 
 def parcala(metin: str, boyut: int = 700, ortusme: int = 100) -> list[str]:
@@ -73,11 +59,15 @@ db = chromadb.PersistentClient(path="./chroma_db")
 koleksiyon = db.get_or_create_collection("belgeler", embedding_function=embedding)
 
 
-def indeksle() -> None:
-    """Belgeleri parçalara ayırıp vektör veritabanına yazar (upsert: tekrar çalıştırmak güvenli).
-    Chunks the documents and writes them to the vector DB (upsert: safe to re-run)."""
+def indeksle(belgeler: list[dict]) -> None:
+    """Eski kayıtları silip belgeleri yeniden indeksler; böylece silinen dosyalar aramada kalmaz.
+    Clears old records and re-indexes the documents, so deleted files don't linger in search."""
+    eski = koleksiyon.get()["ids"]
+    if eski:
+        koleksiyon.delete(ids=eski)
+
     ids, metinler, metalar = [], [], []
-    for belge in BELGELER:
+    for belge in belgeler:
         for i, parca in enumerate(parcala(belge["metin"])):
             ids.append(f"{belge['kaynak']}-{i}")
             metinler.append(parca)
@@ -122,6 +112,20 @@ def cevapla(soru: str) -> str:
 
 
 if __name__ == "__main__":
-    soru = " ".join(sys.argv[1:]) or "Yıllık izin kaç gün?"
-    indeksle()
+    ayristirici = argparse.ArgumentParser(description="Küçük RAG örneği / Small RAG example")
+    ayristirici.add_argument("soru", nargs="*", help="Soru / Question")
+    ayristirici.add_argument(
+        "--klasor", default="belgeler", help="Belge klasörü / Documents folder (default: belgeler)"
+    )
+    argumanlar = ayristirici.parse_args()
+
+    belgeler = belgeleri_oku(argumanlar.klasor)
+    if not belgeler:
+        sys.exit(
+            f"'{argumanlar.klasor}' klasöründe .txt veya .pdf dosyası bulunamadı. / "
+            f"No .txt or .pdf files found in '{argumanlar.klasor}'."
+        )
+
+    indeksle(belgeler)
+    soru = " ".join(argumanlar.soru) or "Yıllık izin kaç gün?"
     print(cevapla(soru))

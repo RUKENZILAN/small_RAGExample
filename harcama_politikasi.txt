@@ -1,0 +1,3 @@
+Harcamalar: 500 TL üzerindeki harcamalar için önceden yönetici onayı gerekir. Fişler harcamadan sonraki 30 gün içinde masraf sistemine yüklenmelidir. Seyahat harcamaları için ayrı form doldurulur.
+
+Expenses: Expenses above 500 TL require prior manager approval. Receipts must be uploaded to the expense system within 30 days. Travel expenses need a separate form.

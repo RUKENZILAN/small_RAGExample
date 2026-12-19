@@ -1,0 +1,3 @@
+Uzaktan çalışma: Çalışanlar haftada en fazla 3 gün uzaktan çalışabilir. Uzaktan çalışma günleri takım takviminde işaretlenir. Ofis günlerinde salı ve perşembe toplantıları için katılım zorunludur.
+
+Remote work: Employees may work remotely up to 3 days per week. Remote days are marked on the team calendar. Attendance is mandatory for the Tuesday and Thursday meetings on office days.
